@@ -311,19 +311,24 @@ const TOOLS = {
     description: '判定部件是否可再分发，以及可装配到哪些包。',
     inputSchema: { type: 'object', properties: { partIds: { type: 'array', items: { type: 'string' } } }, required: ['partIds'] },
     handler: async ({ partIds }) => {
-      const rows = partIds.map((id) => {
-        const p = PK.readPart(cfg, id);
-        return {
+      const rows = [];
+      const missing = [];
+      for (const id of partIds || []) {
+        let p = null;
+        try { p = PK.readPart(cfg, id); } catch (e) { p = null; }
+        if (!p) { missing.push(id); continue; }
+        rows.push({
           id: p.id, model: p.source.model, author: p.source.author, license: p.source.license,
           redistribute: p.source.redistribute,
           verdict: p.source.redistribute ? 're-export-allowed' : 'local-personal-only',
           requiresAttribution: true,
-        };
-      });
+        });
+      }
       return {
         parts: rows,
+        missing,
         aggregate: {
-          redistributable: rows.every((r) => r.redistribute),
+          redistributable: rows.length > 0 && rows.every((r) => r.redistribute),
           localOnly: rows.filter((r) => !r.redistribute).map((r) => r.id),
           attributionRequired: true,
         },

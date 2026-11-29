@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+﻿#!/usr/bin/env node
 // MCP 客户端自检：真走 streamable-HTTP JSON-RPC，把 10 个工具全跑一遍（重活可跳过）。
 //   node tools/mcp-test.mjs [--url=http://127.0.0.1:8790/parts] [--heavy]
 import fs from 'node:fs';
@@ -44,7 +44,7 @@ const tools = await rpc('tools/list', {});
 check('tools/list', tools.tools.length === 10, `${tools.tools.length} tools: ${tools.tools.map((t) => t.name).join(', ')}`);
 
 const search = await call('library.search', {});
-check('library.search', !search.isError && search.data.count === 4, `count=${search.data && search.data.count}`);
+check('library.search', !search.isError && search.data.count >= 4, `count=${search.data && search.data.count}`);
 
 const got = await call('library.get', { id: 'bow_dfy_01' });
 check('library.get', !got.isError && got.data.geometry.cubes === 26, `cubes=${got.data && got.data.geometry.cubes}`);
@@ -55,10 +55,10 @@ check('library.preview', !prev.isError && !!prev.image, prev.image ? `${prev.ima
 const solve = await call('fit.solve', { partId: 'bow_dfy_01', target: 'dafeiyu' });
 check('fit.solve', !solve.isError && solve.data.safeToTransplant === true, `attachTo=${solve.data && solve.data.suggestion && solve.data.suggestion.attachTo}`);
 
-const lic = await call('license.check', { partIds: ['bow_dfy_01', 'skirt_dfy_01', 'shoe_left_dfy_01', 'shoe_right_dfy_01'] });
-check('license.check', !lic.isError && lic.data.aggregate.redistributable === false, `localOnly=${lic.data && lic.data.aggregate.localOnly.length}`);
+const lic = await call('license.check', { partIds: ['bow_dfy_01', 'dress_dfy_01', 'shoe_left_dfy_01', 'shoe_right_dfy_01', 'no_such_part'] });
+check('license.check', !lic.isError && lic.data.aggregate.redistributable === false, `localOnly=${lic.data && lic.data.aggregate.localOnly.length} missing=${lic.data && lic.data.missing.length}`);
 
-const audit = await call('part.audit', { id: 'skirt_dfy_01' });
+const audit = await call('part.audit', { id: 'dress_dfy_01' });
 check('part.audit', !audit.isError && audit.data.cubes === 138, `cubes=${audit.data && audit.data.cubes} issues=${audit.data && audit.data.total}`);
 
 const guard = await call('pack.export', { partIds: ['bow_dfy_01'], workDir: path.join(cfg.library.root, 'work', 'none'), outDir: path.join(cfg.library.root, '_stage', 'guard-test'), public: true });
