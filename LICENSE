@@ -19,3 +19,15 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+---
+
+Third-party notices
+
+- vendor/model-lab.html bundles three.js (MIT, © 2010-2024 three.js authors)
+  together with the ModelLab geometry/UV engine. It is reproduced here as a
+  build artifact so the studio works out of the box; see vendor/README.md.
+- Models, textures and character packs referenced by config/paths.json are NOT
+  part of this repository and are not redistributed by it. Each part carries its
+  own license metadata; parts flagged `redistribute: false` may only be used in
+  local personal packs.

@@ -1,0 +1,24 @@
+{
+  "name": "partkit",
+  "version": "0.1.0",
+  "private": true,
+  "description": "YSM 部件库：把整模型拆成可搜索、可装配、可验证的部件（含 MCP 服务）",
+  "type": "module",
+  "license": "MIT",
+  "author": "lying_ice",
+  "keywords": ["yes-steve-model", "ysm", "minecraft", "bedrock", "mcp", "asset-library"],
+  "engines": { "node": ">=22.5" },
+  "scripts": {
+    "studio": "node tools/studio.mjs",
+    "mcp": "node tools/mcp.mjs",
+    "mcp:stdio": "node tools/mcp.mjs --stdio",
+    "mcp:test": "node tools/mcp-test.mjs",
+    "ingest": "node tools/ingest.mjs",
+    "batch": "node tools/batch.mjs",
+    "scan": "node tools/scan.mjs",
+    "verify": "node tools/verify.mjs",
+    "acceptance": "node tools/acceptance.mjs",
+    "inventory": "node tools/inventory.mjs",
+    "patch-engine": "node tools/patch-engine.mjs"
+  }
+}

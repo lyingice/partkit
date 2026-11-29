@@ -1,0 +1,21 @@
+﻿# 依赖与构建产物
+node_modules/
+dist/
+app/src-tauri/target/
+
+# 本机配置（含绝对路径，别进版本库）
+config/paths.json
+
+# 运行产物
+artifacts/
+refs/
+exports/
+work/
+_stage/
+_batch/
+*.sqlite
+*.db
+
+# 覆盖用户文件前的备份三件套（必须在磁盘上，但不必进版本库）
+*.before_*
+!*.before_*.md

@@ -1,0 +1,46 @@
+{
+  "version": 1,
+  "readOnly": {
+    "workbench": "C:\\path\\to\\model-lab-workbench",
+    "craftStandard": "C:\\path\\to\\model-lab-workbench\\CRAFT_STANDARD.md",
+    "engine": "C:\\path\\to\\ysm-ai-engine",
+    "sources": {
+      "dafeiyu_pack": "C:\\path\\to\\models\\dafeiyu",
+      "dafeiyu_bbmodel": "C:\\path\\to\\models\\dafeiyu\\base_main.bbmodel",
+      "astra_bbmodel": "C:\\path\\to\\models\\laffey_astra.bbmodel",
+      "bride_v2": "C:\\path\\to\\models\\laffey_bride_v2"
+    },
+    "scanRoots": [
+      {
+        "key": "mc_instance",
+        "label": "游戏实例 · yes_steve_model 目录",
+        "path": "C:\\path\\to\\.minecraft\\config\\yes_steve_model",
+        "note": "任意含 ysm.json 的目录树都会被递归扫描"
+      },
+      {
+        "key": "ysm_repo",
+        "label": "YSM Model Manager 仓库目录",
+        "path": "",
+        "note": "可选：填上模型仓库路径即可当扫描根（结构同为 ysm.json + models/main.json）"
+      }
+    ]
+  },
+  "library": {
+    "root": "C:\\path\\to\\parts-library",
+    "parts": "C:\\path\\to\\parts-library\\parts",
+    "thumbs": "C:\\path\\to\\parts-library\\thumbs",
+    "index": "C:\\path\\to\\parts-library\\index\\parts.sqlite",
+    "exports": "C:\\path\\to\\parts-library\\exports"
+  },
+  "mcp": {
+    "host": "127.0.0.1",
+    "port": 8790,
+    "path": "/parts"
+  },
+  "defaults": {
+    "uvSpace": 512,
+    "pngScale": 2,
+    "redistribute": false,
+    "license": "unknown"
+  }
+}

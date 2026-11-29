@@ -1,0 +1,80 @@
+/* partkit · 引擎皮肤：把 ModelLab 的视觉语言换成 Ore UI（对齐 CLAstarStudio）
+   只覆盖 CSS 变量与少量组件，不改引擎逻辑。 */
+:root {
+  --bg-0: #161616;
+  --bg-1: #1a1a1a;
+  --bg-2: #202020;
+  --bg-3: #262626;
+  --bg-4: #2f2f2f;
+  --line: #0b0b0b;
+  --line-strong: #101010;
+  --text: #f2f2f2;
+  --text-soft: #c2c2c2;
+  --muted: #8d8d8d;
+  --faint: #6e6e6e;
+  --accent: #4c9a2a;
+  --accent-soft: #4c9a2a33;
+  --accent-2: #6fc244;
+  --accent-2-soft: #6fc24422;
+  --amber: #f0d21b;
+  --danger: #b63a2f;
+  --ok: #7ee2a8;
+  --input-bg: #3a3a3a;
+  --radius: 0px;
+  --sans: "Minecraft", "Minecraftia", "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+  --mono: ui-monospace, Consolas, "Cascadia Code", monospace;
+}
+html, body { background: #161616 !important; }
+
+/* 视口背景：原来是蓝灰 radial-gradient，换成主题中灰 */
+.stage {
+  background: radial-gradient(90% 75% at 50% 32%, #3a3a3a, #2a2a2a 62%, #202020 100%) !important;
+}
+.vp-toolbar, .vp-corner {
+  background: rgba(38, 38, 38, .88) !important;
+  border: 2px solid #101010 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+
+/* 面板与标题条 */
+.panel { background: #2a2a2a !important; }
+.panel-head { background: #262626 !important; border-bottom: 2px solid #0b0b0b !important; }
+.panel-title { letter-spacing: 1.6px !important; color: #8d8d8d !important; }
+header, .topbar, .titlebar { background: #262626 !important; border-bottom: 2px solid #0b0b0b !important; }
+
+/* 按钮：直角 + 2px 硬边 + 底部内阴影 */
+button, .icon-btn, .seg button, .btn, .add-tex-btn {
+  border-radius: 0 !important;
+  border: 2px solid #101010 !important;
+  box-shadow: inset 0 -3px 0 #00000033, inset 0 1px 0 #ffffff14 !important;
+}
+button { background: #4a4a4a !important; color: #eee !important; }
+button:hover { background: #575757 !important; }
+button.on, button.active, .seg button.on, .seg button.active {
+  background: #4c9a2a !important;
+  color: #fff !important;
+  box-shadow: inset 0 -3px 0 #2f6b1a, inset 0 1px 0 #ffffff33 !important;
+}
+
+/* 输入控件 */
+input, select, textarea, .search, .field input, .field select {
+  border-radius: 0 !important;
+  border: 2px solid #101010 !important;
+  background: #3a3a3a !important;
+  color: #f2f2f2 !important;
+}
+input:focus, select:focus, textarea:focus { border-color: #4c9a2a !important; outline: none !important; }
+
+/* 抽屉 / 状态栏 / 树 */
+.drawer { background: #1e1e1e !important; border-top: 2px solid #0b0b0b !important; }
+.statusbar, .status { background: #202020 !important; border-top: 2px solid #0b0b0b !important; color: #8a8a8a !important; }
+.tree-row.on, .tree-row.active { background: #535353 !important; box-shadow: inset 3px 0 0 #4c9a2a !important; }
+.count, .badge { border-radius: 0 !important; }
+
+/* 选中高亮与滚动条 */
+::selection { background: #4c9a2a88; }
+::-webkit-scrollbar { width: 11px; height: 11px; }
+::-webkit-scrollbar-track { background: #141414; }
+::-webkit-scrollbar-thumb { background: #4a4a4a; border: 2px solid #141414; }
+::-webkit-scrollbar-thumb:hover { background: #5e5e5e; }

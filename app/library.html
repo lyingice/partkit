@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>partkit · 部件库</title>
+<link rel="stylesheet" href="/skin-ore.css">
+</head>
+<body>
+<div class="app">
+  <div class="titlebar">
+    <div class="brand">
+      <span class="cube">P</span>
+      <div class="names"><b>partkit</b><i>LIBRARY</i></div>
+    </div>
+    <div class="tb-sep"></div>
+    <span class="chip" id="pParts">— 件</span>
+    <span class="chip" id="pCubes">— cube</span>
+    <span class="chip warn" id="pIssues">— 违规</span>
+    <span class="chip" id="pLocal">— 仅本地</span>
+    <div class="tb-right">
+      <button class="btn sm" id="btnStudio">看入库 →</button>
+    </div>
+  </div>
+
+  <div class="workspace">
+    <aside class="rail left">
+      <div class="rail-title">分类</div>
+      <div id="cats"></div>
+      <div class="rail-sep"></div>
+      <div class="rail-title">标签</div>
+      <div id="tags"></div>
+      <div class="rail-sep"></div>
+      <div class="rail-title">批量</div>
+      <button class="nav sm" id="btnExport"><span>导出选中</span><span class="n" id="selN">0</span></button>
+      <button class="nav sm" id="btnVerifyAll"><span>验证选中</span><span class="n" id="selN2">0</span></button>
+      <button class="nav sm" id="btnClear"><span>清空选择</span></button>
+      <button class="nav sm" id="btnRefresh"><span>刷新索引</span></button>
+      <div class="rail-foot">redistribute=<b>false</b> 的部件只能进本地个人包；导出必附 ATTRIBUTION.md</div>
+    </aside>
+
+    <main class="content">
+      <div class="content-head">
+        <div class="crumbs"><b>部件</b><span id="crumb">全部</span></div>
+        <div class="tools">
+          <label class="search"><input id="q" placeholder="搜索 id / 标签 / 来源"></label>
+          <select class="inp" id="sort">
+            <option value="id">按 id</option>
+            <option value="cubes">按 cube 数</option>
+            <option value="issues">按违规数</option>
+            <option value="created">按入库时间</option>
+          </select>
+          <button class="btn sm" id="btnIssues">只看有违规</button>
+        </div>
+      </div>
+      <div class="scroll">
+        <div class="sect">
+          <h3>部件 <span class="count" id="count">—</span></h3>
+          <div class="grid" id="grid"></div>
+        </div>
+      </div>
+    </main>
+
+    <aside class="rail right">
+      <div id="insp"><div class="empty">左侧选一件部件</div></div>
+    </aside>
+  </div>
+
+  <div class="statusbar">
+    <span><i class="led" id="led"></i><span id="selText">未选中</span></span>
+    <span id="hint">Ore UI · 直角 + 2px 硬边 · 绿=可操作</span>
+    <div class="right"><span id="stat2"></span></div>
+  </div>
+</div>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const state = { all: [], parts: [], cat: null, tag: null, q: '', sort: 'id', sel: new Set(), focus: null, onlyIssues: false };
+
+async function load() {
+  const data = await (await fetch('/api/library')).json();
+  state.all = data.parts;
+  $('#pParts').textContent = `${data.totals.parts} 件`;
+  $('#pCubes').textContent = `${data.totals.cubes.toLocaleString()} cube`;
+  $('#pIssues').textContent = `${data.totals.issues} 违规`;
+  $('#pLocal').textContent = `${data.totals.localOnly} 仅本地`;
+  renderNav(data);
+  apply();
+}
+
+function renderNav(data) {
+  $('#cats').innerHTML = `<button class="nav sm ${state.cat ? '' : 'on'}" data-cat=""><span>全部</span><span class="n">${data.totals.parts}</span></button>` +
+    data.categories.map((c) => `<button class="nav sm ${state.cat === c.key ? 'on' : ''}" data-cat="${c.key}"><span>${c.key}</span><span class="n">${c.n}</span></button>`).join('');
+  $('#tags').innerHTML = data.tags.length
+    ? data.tags.map((t) => `<button class="nav sm ${state.tag === t.key ? 'on' : ''}" data-tag="${t.key}"><span>#${t.key}</span><span class="n">${t.n}</span></button>`).join('')
+    : '<div class="note" style="padding:4px 8px">还没有标签</div>';
+  document.querySelectorAll('#cats .nav').forEach((el) => el.onclick = () => { state.cat = el.dataset.cat || null; renderNav(data); apply(); });
+  document.querySelectorAll('#tags .nav').forEach((el) => el.onclick = () => { state.tag = state.tag === el.dataset.tag ? null : el.dataset.tag; renderNav(data); apply(); });
+}
+
+function apply() {
+  const q = state.q.toLowerCase();
+  let list = state.all.filter((p) => {
+    if (state.cat && p.category !== state.cat) return false;
+    if (state.tag && !String(p.tags || '').split(',').includes(state.tag)) return false;
+    if (state.onlyIssues && !(p.issues > 0)) return false;
+    if (q && !`${p.id} ${p.tags} ${p.model}`.toLowerCase().includes(q)) return false;
+    return true;
+  });
+  const sorters = {
+    id: (a, b) => a.id.localeCompare(b.id),
+    cubes: (a, b) => b.cubes - a.cubes,
+    issues: (a, b) => b.issues - a.issues,
+    created: (a, b) => String(b.created || '').localeCompare(String(a.created || '')),
+  };
+  list = list.sort(sorters[state.sort] || sorters.id);
+  state.parts = list;
+  $('#count').textContent = `${list.length}`;
+  $('#crumb').textContent = (state.cat ? ' / ' + state.cat : '') + (state.tag ? ' / #' + state.tag : '');
+  $('#grid').innerHTML = list.length ? list.map(card).join('') : '<div class="empty">没有匹配的部件</div>';
+  document.querySelectorAll('.card').forEach((el) => {
+    el.addEventListener('click', (ev) => {
+      const id = el.dataset.id;
+      if (ev.shiftKey || ev.metaKey || ev.ctrlKey) toggleSel(id); else focusPart(id);
+    });
+    el.querySelector('.tick').addEventListener('click', (ev) => { ev.stopPropagation(); toggleSel(el.dataset.id); });
+  });
+  syncSel();
+}
+
+function card(p) {
+  const on = state.sel.has(p.id);
+  const bad = p.issues > 0;
+  return `<div class="card ${on ? 'sel' : ''}" data-id="${p.id}">
+    <div class="tick">${on ? '✓' : ''}</div>
+    <div class="thumb"><img src="${p.thumbs.iso}" loading="lazy" alt="">
+      <span class="badge">${p.category}</span>
+      <span class="badge ${bad ? 'bad' : 'ok'}" style="left:auto;right:2px">${p.cubes}c${bad ? ' · ' + p.issues + '违规' : ''}</span>
+    </div>
+    <div class="cname" title="${p.id}">${p.id}</div>
+    <div class="cmeta">${p.attachTo || '—'}${p.redistribute ? '' : ' · 仅本地'}</div>
+  </div>`;
+}
+
+function toggleSel(id) {
+  if (state.sel.has(id)) state.sel.delete(id); else state.sel.add(id);
+  apply();
+  if (!state.focus) focusPart(id, true);
+}
+function syncSel() {
+  const n = state.sel.size;
+  const cubes = state.all.filter((p) => state.sel.has(p.id)).reduce((a, p) => a + p.cubes, 0);
+  $('#selText').textContent = n ? `已选 ${n} 件 · ${cubes} cube` : '未选中';
+  $('#selN').textContent = String(n);
+  $('#selN2').textContent = String(n);
+  $('#led').classList.toggle('off', n === 0);
+  $('#btnExport').disabled = !n;
+  $('#btnVerifyAll').disabled = !n;
+  $('#stat2').textContent = `显示 ${state.parts.length} / ${state.all.length}`;
+}
+
+async function focusPart(id) {
+  state.focus = id;
+  const p = state.all.find((x) => x.id === id);
+  if (!p) return;
+  const q = p.quality || {};
+  const a = p.anchors || {};
+  const bbox = a.bbox ? `y ${a.bbox.min[1].toFixed(2)}..${a.bbox.max[1].toFixed(2)}` : '—';
+  $('#insp').innerHTML = `<div class="insp">
+    <h3>${p.id}</h3>
+    <div class="views">${['front', 'side', 'back', 'iso'].map((v) => `<img src="${p.thumbs[v]}" title="${v}">`).join('')}</div>
+    <div class="kv">
+      <span class="k">类别</span><span class="v">${p.category}</span>
+      <span class="k">标签</span><span class="v">${p.tags || '—'}</span>
+      <span class="k">来源</span><span class="v">${p.model}</span>
+      <span class="k">许可</span><span class="v">${p.license || '?'} · ${p.redistribute ? '可再分发' : '仅本地'}</span>
+      <span class="k">挂点</span><span class="v">${p.attachTo || '—'}</span>
+      <span class="k">几何</span><span class="v">${p.bones} 骨 · ${p.cubes} cube</span>
+      <span class="k">UV 补丁</span><span class="v">${p.uvSpace ? p.uvSpace.join('×') : '—'}</span>
+      <span class="k">锚点</span><span class="v">${bbox}</span>
+      <span class="k">质检</span><span class="v" style="color:${p.issues ? '#ffb3a8' : '#b9e6a4'}">${p.issues} 违规${q.chainRotated ? ' · 链带旋转' : ''}</span>
+      <span class="k">入库</span><span class="v">${(p.created || '').slice(0, 19).replace('T', ' ')}</span>
+    </div>
+    <button class="btn pri" id="btnOpen">在引擎里打开</button>
+    <button class="btn" id="btnVerifyOne">跑闭环验证（约 40s）</button>
+    <button class="btn" id="btnExportOne">导出这一件</button>
+    <button class="btn danger" id="btnDelete">从库里删除</button>
+    <div class="gate" id="gate"></div>
+    <div class="note">删除只移除库内副本，源模型与 before_* 备份都不动。</div>
+  </div>`;
+  document.querySelectorAll('.card').forEach((el) => el.classList.toggle('sel', state.sel.has(el.dataset.id)));
+  $('#btnOpen').onclick = () => { location.href = '/studio.html?inspect=' + encodeURIComponent(p.id); };
+  $('#btnExportOne').onclick = () => doExport([p.id]);
+  $('#btnDelete').onclick = () => doDelete(p.id);
+  $('#btnVerifyOne').onclick = () => doVerify(p.id);
+}
+
+async function doVerify(id) {
+  const g = $('#gate');
+  g.className = 'gate show';
+  g.innerHTML = '验证中…（拆件 → 装回 → 比对）';
+  const r = await (await fetch('/api/verify', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id }) })).json();
+  if (r.error) { g.innerHTML = `<b class="no">失败</b> ${r.error}`; return; }
+  const gate = r.gate || {};
+  g.innerHTML = `<b class="${r.pass ? 'ok' : 'no'}">${r.pass ? 'PASS' : 'FAIL'}</b> ·
+    pixel ${gate.pixelMismatch} · 锚点 ${gate.anchorDrift} · 质检增量 ${gate.craftAuditDelta}<br>
+    往返 canonical ${gate.roundtripCanonical} · bedrock ${gate.roundtripBedrockIdentical ? '一致' : '有差异'} · bbmodel(本部件) ${gate.roundtripBbmodelPart}`;
+}
+
+async function doExport(ids) {
+  const r = await (await fetch('/api/export', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ids }) })).json();
+  if (!r.exported) return alert('导出失败: ' + (r.reason || '未知'));
+  alert(`已导出 ${r.parts} 件 → ${r.outDir}\n可再分发: ${r.redistributable ? 'yes' : 'no（含仅本地部件，已写 ATTRIBUTION.md）'}`);
+}
+
+async function doDelete(id) {
+  if (!confirm(`从库里删除 ${id}？（源模型不动）`)) return;
+  const r = await (await fetch('/api/part/' + id, { method: 'DELETE' })).json();
+  if (r.removed) { state.sel.delete(id); if (state.focus === id) { state.focus = null; $('#insp').innerHTML = '<div class="empty">左侧选一件部件</div>'; } await load(); }
+}
+
+$('#q').addEventListener('input', (e) => { state.q = e.target.value; apply(); });
+$('#sort').addEventListener('change', (e) => { state.sort = e.target.value; apply(); });
+$('#btnIssues').addEventListener('click', (e) => {
+  state.onlyIssues = !state.onlyIssues;
+  e.currentTarget.classList.toggle('pri', state.onlyIssues);
+  apply();
+});
+$('#btnClear').addEventListener('click', () => { state.sel.clear(); apply(); });
+$('#btnRefresh').addEventListener('click', load);
+$('#btnExport').addEventListener('click', () => doExport([...state.sel]));
+$('#btnVerifyAll').addEventListener('click', async () => { for (const id of [...state.sel]) await doVerify(id); });
+$('#btnStudio').addEventListener('click', () => { location.href = '/studio.html'; });
+
+load();
+</script>
+</body>
+</html>

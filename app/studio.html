@@ -1,0 +1,377 @@
+﻿<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>partkit · 看入库</title>
+<link rel="stylesheet" href="/skin-ore.css">
+</head>
+<body>
+<div class="app">
+  <div class="titlebar">
+    <div class="brand">
+      <span class="cube">P</span>
+      <div class="names"><b>partkit</b><i>STUDIO</i></div>
+    </div>
+    <div class="tb-sep"></div>
+    <span class="chip" id="src">源模型 —</span>
+    <span class="chip" id="libCount">库 —</span>
+    <div class="tb-right">
+      <button class="btn sm" id="btnLibrary">部件库 →</button>
+    </div>
+  </div>
+
+  <div class="workspace">
+    <aside class="rail left">
+      <div class="rail-title">选要拆的骨</div>
+      <label class="search" style="height:28px"><input id="search" placeholder="过滤骨骼" style="width:100%"></label>
+      <div id="bones" style="display:grid;gap:3px"></div>
+      <div class="rail-foot">点骨名 = 选中 + 全身机位；「只看所选」= 隐藏其余骨（保留祖先链）</div>
+    </aside>
+
+    <main class="content">
+      <div class="content-head">
+        <div class="crumbs"><b id="viewLabel">引擎视口</b></div>
+        <div class="tools">
+          <button class="btn sm pri" id="btnLoad">载入源模型</button>
+          <button class="btn sm" id="btnShowAll">显示全部</button>
+          <button class="btn sm" id="btnZoom">特写所选</button>
+          <button class="btn sm" id="btnIso">只看所选</button>
+          <button class="btn sm" id="btnEnginePanels">引擎面板</button>
+        </div>
+      </div>
+      <div class="stage"><iframe id="frame"></iframe></div>
+    </main>
+
+    <aside class="rail right">
+      <div class="scroll">
+        <div class="pane">
+          <div class="pane-title">入库</div>
+          <div class="field"><label>部件 id</label><input class="inp" id="fId" placeholder="bow_dfy_02"></div>
+          <div class="field"><label>类别</label>
+            <select class="inp" id="fCat">
+              <option>dress</option><option>hair</option><option>eyes</option><option>bow</option>
+              <option>shoe</option><option>body</option><option>trim</option><option>sleeve</option>
+              <option>sock</option><option>accessory</option>
+            </select>
+          </div>
+          <div class="field"><label>标签</label><input class="inp" id="fTags" placeholder="maid,navy"></div>
+          <div class="field"><label>挂点</label><input class="inp" id="fAttach" placeholder="父骨名，留空自动"></div>
+          <div class="field"><label>所选骨</label><input class="inp" id="fGroup" readonly style="color:#b9e6a4"></div>
+          <div class="field">
+            <button class="btn pri" id="btnGo" style="flex:1" disabled>开始入库</button>
+            <label class="note" style="display:flex;gap:5px;align-items:center;white-space:nowrap">
+              <input type="checkbox" id="fDry" checked> 仅演练
+            </label>
+          </div>
+        </div>
+        <div class="pane" style="padding-bottom:0;border-bottom:0"><div class="pane-title">过程 <span id="jobState" class="note" style="text-transform:none">待命</span></div></div>
+        <div class="log" id="log"></div>
+        <div class="pane" style="padding-bottom:0;border-bottom:0"><div class="pane-title">产物</div></div>
+        <div class="patch" id="patchBox" style="display:none"><img id="patchImg" alt=""></div>
+        <div class="arts" id="arts"></div>
+        <div class="pane"><div class="ev" id="auditBox" style="display:none"></div></div>
+        <div class="pane" style="border-bottom:0"><div class="pane-title">库内部件</div></div>
+        <div style="padding:0 9px 12px;display:grid;gap:4px;max-height:220px;overflow-y:auto" id="libList"></div>
+      </div>
+    </aside>
+  </div>
+
+  <div class="statusbar">
+    <span><i class="led off" id="led"></i><span id="status">引擎加载中…</span></span>
+    <div class="right"><span id="evCount">0 条事件</span></div>
+  </div>
+</div>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const frame = $('#frame');
+let bones = [];
+let selected = { group: '', subtree: [] };
+let evCount = 0;
+
+const ML = () => frame.contentWindow && frame.contentWindow.ModelLab;
+async function waitEngine() {
+  for (let i = 0; i < 200; i++) {
+    try { const ml = ML(); if (ml && ml.state && ml.state.ready) return ml; } catch (e) { /* 未就绪 */ }
+    await new Promise((r) => setTimeout(r, 150));
+  }
+  throw new Error('引擎未就绪');
+}
+
+let sourceLoaded = false;
+
+/* 引擎启动：清掉 ModelLab 的会话存档，避免它恢复上次的大模型把启动拖慢 */
+async function bootEngine() {
+  try { localStorage.removeItem('modellab.session.v1'); } catch (e) { /* 隐私模式 */ }
+  frame.src = '/lab/model-lab.html';
+  const ml = await waitEngine();
+  try {
+    const d = frame.contentDocument;
+    if (!d.getElementById('engine-skin')) {
+      const link = d.createElement('link');
+      link.id = 'engine-skin';
+      link.rel = 'stylesheet';
+      link.href = '/engine-skin.css';
+      d.head.appendChild(link);
+      const st = d.createElement('style');
+      st.id = 'studio-css';
+      st.textContent = '#drawer{display:none!important}';
+      d.head.appendChild(st);
+    }
+  } catch (e) { /* 跨域兜底 */ }
+  $('#status').textContent = '引擎就绪 · 未载入模型';
+  $('#led').classList.remove('off');
+  $('#viewLabel').textContent = '引擎视口 · 空闲（点骨名或「载入源模型」）';
+  return ml;
+}
+
+/* 源模型按需载入：1832 cube 的模型不再在打开页面时就吃掉一次加载 */
+async function ensureSource() {
+  if (sourceLoaded) return;
+  const ml = await waitEngine();
+  $('#status').textContent = '载入源模型…';
+  await ml.import('/source/model.json');
+  if (!ml.model.textures.length) {
+    const blob = await (await fetch('/source/texture.png')).blob();
+    const dataUrl = await new Promise((res) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.readAsDataURL(blob); });
+    ml.useTexture(ml.addTexture('texture.png', dataUrl, 512, 512));
+  }
+  ml.setVisible(['beijing'], false);
+  ml.camera({ target: [0, 20, 0], distance: 70, azimuth: 35, elevation: 8 });
+  sourceLoaded = true;
+  $('#viewLabel').textContent = `引擎视口 · 源模型 ${ml.stats().cubes} cube`;
+  $('#status').textContent = '引擎就绪';
+}
+
+const collapsed = new Set();
+let boneTree = null;
+
+async function loadBones() {
+  const r = await (await fetch('/api/bones')).json();
+  bones = r.bones;
+  boneTree = buildTree(bones);
+  renderBones();
+}
+function buildTree(rows) {
+  const byName = new Map(rows.map((x) => [x.name, { ...x, kids: [] }]));
+  const roots = [];
+  for (const n of byName.values()) {
+    const p = n.parent ? byName.get(n.parent) : null;
+    if (p) p.kids.push(n); else roots.push(n);
+  }
+  return { byName, roots };
+}
+const ICO_FOLDER = '<svg class="tico folder" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M1.7 4.3h4l1.3 1.7h7.3v6.8H1.7z"/></svg>';
+const ICO_CUBE = '<svg class="tico cube" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M8 1.9l5.1 2.9v6.4L8 14.1 2.9 11.2V4.8z"/><path d="M8 8.1l5.1-3.3M8 8.1L2.9 4.8M8 8.1v6"/></svg>';
+const ICO_LEAF = '<svg class="tico empty" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><circle cx="8" cy="8" r="2.3"/></svg>';
+
+function renderBones() {
+  const q = $('#search').value.trim().toLowerCase();
+  let visible = null;
+  if (q) {
+    visible = new Set();
+    for (const b of bones) {
+      if (!b.name.toLowerCase().includes(q)) continue;
+      let cur = boneTree.byName.get(b.name);
+      while (cur) { visible.add(cur.name); cur = cur.parent ? boneTree.byName.get(cur.parent) : null; }
+    }
+  }
+  const out = [];
+  const walk = (n, depth) => {
+    if (visible && !visible.has(n.name)) return;
+    const hasKids = n.kids.length > 0;
+    const isCollapsed = !visible && collapsed.has(n.name);
+    const cls = 'tnode' + (selected.group === n.name ? ' on' : '');
+    out.push(`<div class="${cls}" data-name="${n.name}" style="--d:${depth}">
+      <span class="tw${hasKids ? '' : ' empty'}" data-tw>${hasKids ? (isCollapsed ? '▶' : '▼') : ''}</span>
+      ${hasKids ? ICO_FOLDER : (n.cubes ? ICO_CUBE : ICO_LEAF)}
+      <span class="tname" title="${n.name}">${n.name}</span>
+      <span class="tcount">${n.cubes}${n.total !== n.cubes ? '/' + n.total : ''}</span>
+    </div>`);
+    if (hasKids && !isCollapsed) for (const k of n.kids) walk(k, depth + 1);
+  };
+  for (const r of boneTree.roots) walk(r, 0);
+  $('#bones').innerHTML = out.join('');
+}
+async function pickBone(name) {
+  const r = await (await fetch('/api/subtree?group=' + encodeURIComponent(name))).json();
+  selected = { group: name, subtree: r.bones };
+  $('#fGroup').value = name + (r.missing.length ? ' ⚠ ' + r.missing.join(',') : '');
+  const b = bones.find((x) => x.name === name);
+  $('#fAttach').value = (b && b.parent) || '';
+  $('#fId').value = suggestId(name);
+  $('#btnGo').disabled = r.missing.length > 0;
+  renderBones();
+  await ensureSource();
+  await focusPart();
+  const on = document.querySelector('.tnode.on');
+  if (on) on.scrollIntoView({ block: 'center' });
+  return r;
+}
+function suggestId(name) {
+  const n = name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+  return 'part_dfy_' + (n || 'x');
+}
+function ancestorsOf(names) {
+  const byName = new Map(bones.map((b) => [b.name, b]));
+  const out = new Set();
+  for (const n of names) {
+    let p = (byName.get(n) || {}).parent;
+    while (p && byName.has(p) && !out.has(p)) { out.add(p); p = byName.get(p).parent; }
+  }
+  return out;
+}
+async function focusPart() {
+  const ml = await waitEngine();
+  if (selected.group) ml.selectBoneByName(selected.group);
+  ml.camera({ target: [0, 20, 0], distance: 70, azimuth: 35, elevation: 8 });
+}
+async function zoomPart() {
+  const ml = await waitEngine();
+  await ensureSource();
+  if (!selected.group) return;
+  try {
+    const b = ml.bounds(selected.group);
+    const c = [0, 1, 2].map((i) => (b.min[i] + b.max[i]) / 2);
+    const size = Math.max(...[0, 1, 2].map((i) => b.max[i] - b.min[i]));
+    ml.camera({ target: c, distance: Math.max(18, size * 5), azimuth: 28, elevation: 10 });
+    $('#viewLabel').textContent = `引擎视口 · 特写 ${selected.group}`;
+  } catch (e) { /* 空子树 */ }
+}
+async function isolate() {
+  const ml = await waitEngine();
+  await ensureSource();
+  const keep = new Set(selected.subtree);
+  for (const a of ancestorsOf(selected.subtree)) keep.add(a);
+  const hide = bones.map((b) => b.name).filter((n) => !keep.has(n));
+  if (hide.length) ml.setVisible(hide, false);
+  if (keep.size) ml.setVisible([...keep], true);
+  if (selected.group) ml.selectBoneByName(selected.group);
+  $('#viewLabel').textContent = `引擎视口 · 只看 ${selected.group}`;
+}
+async function showAll() {
+  const ml = await waitEngine();
+  await ensureSource();
+  ml.setVisible(bones.map((b) => b.name), true);
+  ml.setVisible(['beijing'], false);
+  ml.camera({ target: [0, 20, 0], distance: 70, azimuth: 35, elevation: 8 });
+  $('#viewLabel').textContent = '引擎视口 · 源模型';
+}
+
+let es = null;
+async function startIngest() {
+  const id = $('#fId').value.trim();
+  if (!id || !selected.group) return;
+  $('#log').innerHTML = '';
+  $('#arts').innerHTML = '';
+  $('#patchBox').style.display = 'none';
+  $('#auditBox').style.display = 'none';
+  $('#btnGo').disabled = true;
+  $('#jobState').textContent = '运行中…';
+  evCount = 0;
+  const res = await fetch('/api/ingest', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      source: 'dafeiyu', groups: [selected.group], id,
+      category: $('#fCat').value, tags: $('#fTags').value.split(',').map((s) => s.trim()).filter(Boolean),
+      attachTo: $('#fAttach').value.trim(), dry: $('#fDry').checked,
+    }),
+  });
+  const { jobId } = await res.json();
+  es = new EventSource(`/api/jobs/${jobId}/stream`);
+  es.onmessage = (ev) => handleEvent(JSON.parse(ev.data));
+  es.addEventListener('done', () => { es.close(); $('#btnGo').disabled = false; });
+}
+
+function handleEvent(e) {
+  evCount++;
+  $('#evCount').textContent = `${evCount} 条事件`;
+  const box = document.createElement('div');
+  box.className = 'ev' + (e.type === 'error' ? ' err' : '');
+  const t = e.type === 'step' ? e.step : e.type;
+  let d = '';
+  switch (e.type) {
+    case 'start': d = `job ${e.jobId}`; break;
+    case 'step': d = e.title + (e.detail ? ' · ' + e.detail : ''); break;
+    case 'subtree': d = `${e.cubeCount} cube / ${e.bones.length} 骨` + (e.chain && e.chain.length ? ` · 祖先链 ${e.chain.join('>')}` : ''); break;
+    case 'patch': d = `UV ${e.rect.join(',')} → 补丁 ${e.uvSpace.join('×')}`; $('#patchImg').src = e.atlasUrl; $('#patchBox').style.display = 'block'; break;
+    case 'anchor': d = `AABB y ${e.bounds.min[1].toFixed(2)}..${e.bounds.max[1].toFixed(2)} · 源质检 ${e.sourceAudit.total}`; break;
+    case 'audit':
+      d = `部件质检 ${e.total} 违规` + (e.total ? ' → ' + e.issues.join(' | ') : ' ✔');
+      $('#auditBox').style.display = 'block';
+      $('#auditBox').innerHTML = `<div class="t">craftAudit</div><div class="d">${e.total} 违规 · cube ${e.cubes}</div>`;
+      break;
+    case 'thumb': d = `缩略图 ${e.view}`; if (e.url) $('#arts').insertAdjacentHTML('beforeend', `<img src="${e.url}" title="${e.view}">`); break;
+    case 'done': d = `入库完成：${e.part.id}（${e.part.geometry.cubes} cube，挂 ${e.part.skeleton.attachTo}）`; refreshLib(); break;
+    case 'finished': d = '✔ 流程结束'; $('#jobState').textContent = '完成'; break;
+    case 'error': d = e.message; $('#jobState').textContent = '失败'; break;
+    default: d = JSON.stringify(e);
+  }
+  box.innerHTML = `<div class="t">${t}</div><div class="d">${d}</div>`;
+  const log = $('#log');
+  log.appendChild(box);
+  log.scrollTop = 1e9;
+}
+
+async function refreshLib() {
+  const parts = await (await fetch('/api/parts')).json();
+  $('#libCount').textContent = `库 ${parts.length} 件`;
+  $('#libList').innerHTML = parts.slice(0, 40).map((p) => `<button class="nav sm" data-id="${p.id}">
+      <img src="/lib/parts/${p.id}/thumbs/iso.png" style="width:22px;height:22px;object-fit:contain;background:#242424;border:2px solid #101010" onerror="this.style.visibility='hidden'">
+      <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${p.id}</span>
+      <span class="n">${p.cubes}c</span>
+    </button>`).join('');
+  document.querySelectorAll('#libList .nav').forEach((el) => el.onclick = () => inspectPart(el.dataset.id));
+}
+async function inspectPart(id) {
+  const part = await (await fetch('/api/part/' + id)).json();
+  const ml = await waitEngine();
+  await ml.import('/lib/parts/' + id + '/' + part.geometry.file);
+  if (!ml.model.textures.length) {
+    const blob = await (await fetch('/lib/parts/' + id + '/' + part.uv.atlasPatch)).blob();
+    const dataUrl = await new Promise((res) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.readAsDataURL(blob); });
+    ml.useTexture(ml.addTexture(part.uv.atlasPatch, dataUrl, part.uv.uvSpace[0], part.uv.uvSpace[1]));
+  }
+  ml.selectBoneByName(part.skeleton.requiredBones[0]);
+  ml.view('iso');
+  $('#viewLabel').textContent = `引擎视口 · ${id}（${part.geometry.cubes} cube）`;
+}
+
+$('#bones').addEventListener('click', (ev) => {
+  const row = ev.target.closest('[data-name]');
+  if (!row) return;
+  const tw = ev.target.closest('[data-tw]');
+  if (tw && tw.textContent.trim()) {   // 只有带箭头的行才折叠
+    const n = row.dataset.name;
+    if (collapsed.has(n)) collapsed.delete(n); else collapsed.add(n);
+    renderBones();
+    return;
+  }
+  pickBone(row.dataset.name);
+});
+$('#search').addEventListener('input', renderBones);
+$('#btnGo').addEventListener('click', startIngest);
+$('#btnIso').addEventListener('click', isolate);
+$('#btnZoom').addEventListener('click', zoomPart);
+$('#btnShowAll').addEventListener('click', showAll);
+$('#btnLoad').addEventListener('click', ensureSource);
+$('#btnLibrary').addEventListener('click', () => { location.href = '/library.html'; });
+$('#btnEnginePanels').addEventListener('click', () => {
+  const d = frame.contentDocument;
+  d.body.classList.toggle('hide-left');
+  d.body.classList.toggle('hide-right');
+});
+
+(async () => {
+  const state = await (await fetch('/api/state')).json();
+  $('#src').textContent = `源模型 ${state.sources[0].model} · ${state.sourceCubes} cube`;
+  await loadBones();
+  await refreshLib();
+  await bootEngine();
+  const wantInspect = new URLSearchParams(location.search).get('inspect');
+  if (wantInspect) { await inspectPart(wantInspect); return; }
+  // 大肥鱼 1832 cube：不再自动载入，用户点骨或按「载入源模型」时才载
+})();
+</script>
+</body>
+</html>
