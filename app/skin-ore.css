@@ -154,7 +154,7 @@ select.inp:focus,input.inp:focus{border-color:var(--accent)}
 .tico.empty{color:#6d6d6d}
 
 /* 事件流 */
-.log{padding:10px 9px;display:grid;gap:5px;max-height:242px;overflow-y:auto}
+.log{padding:10px 9px;display:grid;gap:5px;max-height:170px;overflow-y:auto}
 .ev{background:#333;border:2px solid #151515;padding:5px 8px;box-shadow:inset 0 1px 0 #ffffff0d}
 .ev .t{font-size:10px;letter-spacing:1.2px;color:var(--accent2);text-transform:uppercase}
 .ev .d{font-size:11.5px;color:#cfcfcf;word-break:break-word}

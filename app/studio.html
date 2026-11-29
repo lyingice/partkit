@@ -1,4 +1,4 @@
-﻿<!doctype html>
+<!doctype html>
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
@@ -66,10 +66,29 @@
         </div>
         <div class="pane" style="padding-bottom:0;border-bottom:0"><div class="pane-title">过程 <span id="jobState" class="note" style="text-transform:none">待命</span></div></div>
         <div class="log" id="log"></div>
+        <div class="pane" style="padding-bottom:0;border-bottom:0">
+          <div class="pane-title">质检明细 <span id="auditSum" class="note" style="text-transform:none">—</span></div>
+        </div>
+        <div class="log" id="auditDetail" style="max-height:150px"><div class="note" style="padding:4px 8px">入库后显示 R1–R13 的逐条结果</div></div>
+
+        <div class="pane">
+          <div class="pane-title">动作 <span id="actFor" class="note" style="text-transform:none">未选中部件</span></div>
+          <button class="btn pri" id="btnVerify" disabled>跑闭环验证（约 40s）</button>
+          <button class="btn" id="btnExport" disabled>导出这一件（许可守卫）</button>
+          <button class="btn" id="btnLibPage">在库工作台里打开</button>
+          <div class="gate" id="gateBox"></div>
+        </div>
+
         <div class="pane" style="padding-bottom:0;border-bottom:0"><div class="pane-title">产物</div></div>
         <div class="patch" id="patchBox" style="display:none"><img id="patchImg" alt=""></div>
         <div class="arts" id="arts"></div>
-        <div class="pane"><div class="ev" id="auditBox" style="display:none"></div></div>
+
+        <div class="pane" id="partInfoBox" style="display:none">
+          <div class="pane-title">部件详情</div>
+          <div class="views" id="partViews"></div>
+          <div class="kv" id="partKv"></div>
+        </div>
+
         <div class="pane" style="border-bottom:0"><div class="pane-title">库内部件</div></div>
         <div style="padding:0 9px 12px;display:grid;gap:4px;max-height:220px;overflow-y:auto" id="libList"></div>
       </div>
@@ -265,7 +284,9 @@ async function startIngest() {
   $('#log').innerHTML = '';
   $('#arts').innerHTML = '';
   $('#patchBox').style.display = 'none';
-  $('#auditBox').style.display = 'none';
+  $('#auditSum').textContent = '—';
+  $('#auditDetail').innerHTML = '<div class="note" style="padding:4px 8px">正在质检…</div>';
+  $('#gateBox').className = 'gate';
   $('#btnGo').disabled = true;
   $('#jobState').textContent = '运行中…';
   evCount = 0;
@@ -297,12 +318,11 @@ function handleEvent(e) {
     case 'patch': d = `UV ${e.rect.join(',')} → 补丁 ${e.uvSpace.join('×')}`; $('#patchImg').src = e.atlasUrl; $('#patchBox').style.display = 'block'; break;
     case 'anchor': d = `AABB y ${e.bounds.min[1].toFixed(2)}..${e.bounds.max[1].toFixed(2)} · 源质检 ${e.sourceAudit.total}`; break;
     case 'audit':
-      d = `部件质检 ${e.total} 违规` + (e.total ? ' → ' + e.issues.join(' | ') : ' ✔');
-      $('#auditBox').style.display = 'block';
-      $('#auditBox').innerHTML = `<div class="t">craftAudit</div><div class="d">${e.total} 违规 · cube ${e.cubes}</div>`;
+      d = `部件质检 ${e.total} 违规` + (e.total ? ' → ' + e.issues.slice(0, 2).join(' | ') : ' ✔');
+      renderAuditDetail(e);
       break;
     case 'thumb': d = `缩略图 ${e.view}`; if (e.url) $('#arts').insertAdjacentHTML('beforeend', `<img src="${e.url}" title="${e.view}">`); break;
-    case 'done': d = `入库完成：${e.part.id}（${e.part.geometry.cubes} cube，挂 ${e.part.skeleton.attachTo}）`; refreshLib(); break;
+    case 'done': d = `入库完成：${e.part.id}（${e.part.geometry.cubes} cube，挂 ${e.part.skeleton.attachTo}）`; setCurrentPart(e.part); refreshLib(); break;
     case 'finished': d = '✔ 流程结束'; $('#jobState').textContent = '完成'; break;
     case 'error': d = e.message; $('#jobState').textContent = '失败'; break;
     default: d = JSON.stringify(e);
@@ -311,6 +331,78 @@ function handleEvent(e) {
   const log = $('#log');
   log.appendChild(box);
   log.scrollTop = 1e9;
+}
+
+let currentPart = null;
+const tagText = (p) => (Array.isArray(p.tags) ? p.tags.join(', ') : (p.tags || '—'));
+
+function renderAuditDetail(e) {
+  const issues = e.issues || [];
+  const counts = e.counts || {};
+  $('#auditSum').textContent = `${e.total} 违规 · ${e.cubes} cube`;
+  const rules = Object.entries(counts).map(([k, v]) => `<span class="chip" style="margin:0 4px 4px 0">${k}×${v}</span>`).join('');
+  $('#auditDetail').innerHTML =
+    (rules ? `<div style="padding:2px 2px 6px">${rules}</div>` : '') +
+    (issues.length
+      ? issues.map((s) => `<div class="ev"><div class="d">${s}</div></div>`).join('')
+      : '<div class="ev"><div class="t">PASS</div><div class="d">R1–R13 全部通过</div></div>');
+}
+
+function setCurrentPart(part) {
+  currentPart = part;
+  const id = part.id;
+  const g = part.geometry || {};
+  const bbox = part.skeleton && part.skeleton.anchors && part.skeleton.anchors.bbox;
+  $('#actFor').textContent = id;
+  $('#btnVerify').disabled = false;
+  $('#btnExport').disabled = false;
+  $('#partInfoBox').style.display = 'block';
+  $('#partViews').innerHTML = ['front', 'side', 'back', 'iso']
+    .map((v) => `<img src="/lib/parts/${id}/thumbs/${v}.png" title="${v}" onerror="this.style.visibility='hidden'">`).join('');
+  $('#partKv').innerHTML = `
+    <span class="k">类别</span><span class="v">${part.category}</span>
+    <span class="k">标签</span><span class="v">${tagText(part)}</span>
+    <span class="k">来源</span><span class="v">${(part.source && part.source.model) || '—'}</span>
+    <span class="k">许可</span><span class="v">${(part.source && part.source.license) || '?'} · ${part.source && part.source.redistribute ? '可再分发' : '仅本地'}</span>
+    <span class="k">挂点</span><span class="v">${(part.skeleton && part.skeleton.attachTo) || '—'}</span>
+    <span class="k">几何</span><span class="v">${g.bones || '?'} 骨 · ${g.cubes || '?'} cube</span>
+    <span class="k">UV 补丁</span><span class="v">${part.uv && part.uv.uvSpace ? part.uv.uvSpace.join('×') : '—'}</span>
+    <span class="k">锚点</span><span class="v">${bbox ? `y ${bbox.min[1].toFixed(2)}..${bbox.max[1].toFixed(2)}` : '—'}</span>`;
+}
+
+async function verifyCurrent() {
+  if (!currentPart) return;
+  const g = $('#gateBox');
+  g.className = 'gate show';
+  g.innerHTML = '验证中…（拆件 → 装回 → 比对）';
+  $('#btnVerify').disabled = true;
+  try {
+    const r = await (await fetch('/api/verify', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: currentPart.id }),
+    })).json();
+    if (r.error) { g.innerHTML = `<b class="no">失败</b> ${r.error}`; return; }
+    const k = r.gate || {};
+    g.innerHTML = `<b class="${r.pass ? 'ok' : 'no'}">${r.pass ? 'PASS' : 'FAIL'}</b> ·
+      pixel ${k.pixelMismatch} · 锚点 ${k.anchorDrift} · 质检增量 ${k.craftAuditDelta}<br>
+      往返 canonical ${k.roundtripCanonical} · bedrock ${k.roundtripBedrockIdentical ? '一致' : '有差异'} · bbmodel ${k.roundtripBbmodelPart}`;
+  } catch (e) {
+    g.innerHTML = `<b class="no">失败</b> ${e.message}`;
+  } finally {
+    $('#btnVerify').disabled = false;
+  }
+}
+
+async function exportCurrent() {
+  if (!currentPart) return;
+  const g = $('#gateBox');
+  g.className = 'gate show';
+  g.innerHTML = '导出中…';
+  const r = await (await fetch('/api/export', {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ids: [currentPart.id] }),
+  })).json();
+  if (!r.exported) { g.innerHTML = `<b class="no">导出失败</b> ${r.reason || '未知'}`; return; }
+  g.innerHTML = `<b class="ok">已导出</b> ${r.parts} 件 → ${r.outDir}<br>
+    可再分发 <b class="${r.redistributable ? 'ok' : 'no'}">${r.redistributable ? 'yes' : 'no（已附 ATTRIBUTION.md）'}</b>`;
 }
 
 async function refreshLib() {
@@ -335,6 +427,7 @@ async function inspectPart(id) {
   ml.selectBoneByName(part.skeleton.requiredBones[0]);
   ml.view('iso');
   $('#viewLabel').textContent = `引擎视口 · ${id}（${part.geometry.cubes} cube）`;
+  setCurrentPart(part);
 }
 
 $('#bones').addEventListener('click', (ev) => {
@@ -356,6 +449,13 @@ $('#btnZoom').addEventListener('click', zoomPart);
 $('#btnShowAll').addEventListener('click', showAll);
 $('#btnLoad').addEventListener('click', ensureSource);
 $('#btnLibrary').addEventListener('click', () => { location.href = '/library.html'; });
+$('#btnVerify').addEventListener('click', verifyCurrent);
+$('#btnExport').addEventListener('click', exportCurrent);
+$('#btnVerify').addEventListener('click', verifyCurrent);
+$('#btnExport').addEventListener('click', exportCurrent);
+$('#btnLibPage').addEventListener('click', () => {
+  location.href = '/library.html' + (currentPart ? '?focus=' + encodeURIComponent(currentPart.id) : '');
+});
 $('#btnEnginePanels').addEventListener('click', () => {
   const d = frame.contentDocument;
   d.body.classList.toggle('hide-left');
